@@ -1,0 +1,10 @@
+numpy
+ipykernel
+mnist-dataset
+matplotlib
+jax[cuda12]
+jaxlib
+flax
+optax
+orbax
+tqdm
