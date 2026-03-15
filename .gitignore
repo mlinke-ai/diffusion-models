@@ -1,0 +1,4 @@
+# virtual environment
+venv
+# Python import cache
+__pycache__
