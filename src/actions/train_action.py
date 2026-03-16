@@ -28,7 +28,7 @@ class TrainAction(Action):
         self.model = DiffusionUNet(self.rngs)
         if self.args.model.exists() and self.args.resume:
             self.logger.info(f"Restore model parameters from checkpoint '{args.model}'.")
-            graphdef, state = nnx.split(model)
+            graphdef, state = nnx.split(self.model)
             self.ckp_opts = ocp.CheckpointManagerOptions()
             self.ckp_manager = ocp.CheckpointManager(self.args.model / "state", options=self.ckp_opts)
             restored_state = self.ckp_manager.restore(self.ckp_manager.latest_step(), args=ocp.args.StandardRestore(state))

@@ -1,4 +1,4 @@
-from .scheduler import Scheduler
+from .scheduler import Scheduler, SMALL
 import jax.numpy as jnp
 
 class LinearScheduler(Scheduler):
@@ -32,7 +32,7 @@ class LinearScheduler(Scheduler):
         assert images.shape == noise.shape, "Noise must be of same shape as images!"
         assert timeshifts.ndim == 1, "Time shifts must be a vector!"
         assert timeshifts.shape[0] == images.shape[0], "Number of time shifts must be same as batch size!"
-        assert timeshfits.max() <= self.betas.shape[0], "Trying to access value out of range!"
+        assert timeshifts.max() <= self.betas.shape[0], "Trying to access value out of range!"
         s = jnp.sqrt(1.0 - self.betas[timeshifts, None, None, None])
         n = jnp.sqrt(self.betas[timeshifts, None, None, None])
         return (images - noise * n) / (s + SMALL)

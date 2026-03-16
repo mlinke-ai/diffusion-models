@@ -1,3 +1,5 @@
+SMALL = 1e-8
+
 class Scheduler:
     def __init__(self):
         raise NotImplementedError()

@@ -10,4 +10,6 @@ class Action:
     def _get_keys(self, n=1):
         keys = jax.random.split(self.key, n + 1)
         self.key = keys[0]
+        if n == 1:
+            return keys[-1]
         return keys[1:]
