@@ -1,4 +1,4 @@
-from sheduler import Scheduler
+from .scheduler import Scheduler
 import jax.numpy as jnp
 
 class CosineScheduler(Scheduler):

@@ -15,7 +15,8 @@ def main():
     train_parser.add_argument("--adamw-decay-rate", type=float, default=0.5, help="Decay rate of the AdamW optimizer.")
     train_parser.add_argument("--max-timeshift", type=int, default=500, help="The maximum number of time shifts.")
     train_parser.add_argument("--nohup", type=int, default=1, help="Specify the interval to print information when running in nohup.")
-    train_parser.add_argument("--data", type=pathlib.path, default=pathlib.Path("./mnist"), help="Path to the datasets.")
+    train_parser.add_argument("--data", type=pathlib.Path, default=pathlib.Path("./mnist"), help="Path to the datasets.")
+    train_parser.add_argument("--resume", action="store_true", help="Resume a previously interupted training.")
     sample_parser = subparsers.add_parser("sample", help="Sample from the model using a condition.")
     upsample_parser = subparsers.add_parser("upsample", help="Use upsample guidance to generate an image size which the model was not trained on.")
     upscale_parser = subparsers.add_parser("upscale", help="Upscale an existing image.")
@@ -23,6 +24,7 @@ def main():
     parser.add_argument("-v", "--verbose", action="count", default=0, help="Give additional output.")
     parser.add_argument("--seed", type=int, default=-1, help="Set a fixed seed.")
     args = parser.parse_args()
+    args.model = args.model.resolve()
     logger = logging.getLogger("dfm")
     logger.setLevel(logging.DEBUG if args.verbose >= 2 else logging.INFO)
     if args.action == "train":

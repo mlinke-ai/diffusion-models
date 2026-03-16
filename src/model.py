@@ -38,12 +38,12 @@ class ResNet(nnx.Module):
         return x + h
         
 class Attention(nnx.Module):
-    def __init__(self, num_features, rngs):
+    def __init__(self, num_features, rngs, num_heads=8, head_dim=32):
         self.rms_norm = nnx.RMSNorm(num_features, rngs=rngs)
-        self.q_map = nnx.LinearGeneral(num_features, (NUM_HEADS, HEAD_DIM), axis=-1, rngs=rngs)
-        self.k_map = nnx.LinearGeneral(num_features, (NUM_HEADS, HEAD_DIM), axis=-1, rngs=rngs)
-        self.v_map = nnx.LinearGeneral(num_features, (NUM_HEADS, HEAD_DIM), axis=-1, rngs=rngs)
-        self.out_map = nnx.LinearGeneral((NUM_HEADS, HEAD_DIM), num_features, axis=(-2, -1), rngs=rngs)
+        self.q_map = nnx.LinearGeneral(num_features, (num_heads, head_dim), axis=-1, rngs=rngs)
+        self.k_map = nnx.LinearGeneral(num_features, (num_heads, head_dim), axis=-1, rngs=rngs)
+        self.v_map = nnx.LinearGeneral(num_features, (num_heads, head_dim), axis=-1, rngs=rngs)
+        self.out_map = nnx.LinearGeneral((num_heads, head_dim), num_features, axis=(-2, -1), rngs=rngs)
         
     def __call__(self, x):
         assert x.ndim == 4, "Input is not of shape BxHxWxC!"
@@ -58,7 +58,7 @@ class Attention(nnx.Module):
         
 class Downsample(nnx.Module):
     def __init__(self, num_features, rngs):
-        self.layer = nnx.Conv(num_features, num_features, kernel_size=(3, 3), padding="SAME", rngs=rngs)
+        self.layer = nnx.Conv(num_features, num_features, kernel_size=(3, 3), strides=2, padding="SAME", rngs=rngs)
         
     def __call__(self, x):
         assert x.ndim == 4, "Input is not of shape BxHxWxC!"
@@ -74,7 +74,7 @@ class Upsample(nnx.Module):
         y = nn_resize(x, (B, H * 2, W * 2, C))
         return self.layer(y)
         
-class TemporalEmbedding(nnx.Module):
+class TimeshiftEmbedding(nnx.Module):
     def __init__(self, depth, alpha=10_000):
         assert depth % 2 == 0, "Currently, the `depth` parameter must be an even number!"
         self.depth = depth
@@ -88,13 +88,13 @@ class TemporalEmbedding(nnx.Module):
         emb = jnp.concatenate((jnp.sin(emb), jnp.cos(emb)), axis=-1)
         return emb
         
-class ConditionalEmbedding(nnx.Module):
+class ConditionEmbedding(nnx.Module):
     def __init__(self, num_classes, num_features, rngs):
         self.num_classes = num_classes
         self.layer = nnx.Linear(in_features=num_classes, out_features=num_features, rngs=rngs)
         
     def __call__(self, c):
-        assert c.dim == 1, "Conditions must be a vector!"
+        assert c.ndim == 1, "Conditions must be a vector!"
         return self.layer(nnx.one_hot(c, self.num_classes))
         
 class DownBlock(nnx.Module):
@@ -110,7 +110,7 @@ class DownBlock(nnx.Module):
             self.final = Downsample(out_features, rngs)
         
     def __call__(self, x, ct):
-        assert x.ndim == 1, "Input is not of shape BxHxWxC!"
+        assert x.ndim == 4, "Input is not of shape BxHxWxC!"
         r1 = self.resnet_1(x, ct)
         r2 = self.attention(self.resnet_2(r1, ct))
         d = self.final(r2)
@@ -129,11 +129,11 @@ class UpBlock(nnx.Module):
         else:
             self.final = Upsample(out_features, rngs)
         
-    def __call__(self):
-        assert x.dim == 4, "Input is not of shape BxHxWxC!"
+    def __call__(self, x, ct, r):
+        assert x.ndim == 4, "Input is not of shape BxHxWxC!"
         assert len(r) == 2, "Upsampling block requires two incoming residual connections!"
-        assert x.dim == r[0].ndim, "First residual connection must have same dimensionality as input!"
-        assert x.dim == r[1].ndim, "Second residual connection must have same dimensionality as input!"
+        assert x.ndim == r[0].ndim, "First residual connection must have same dimensionality as input!"
+        assert x.ndim == r[1].ndim, "Second residual connection must have same dimensionality as input!"
         assert x.shape[:-1] == r[0].shape[:-1], f"First residual connection must have same shape as input! Got {r[0].shape[:-1]}, expected {x.shape[:-1]}."
         assert x.shape[:-1] == r[1].shape[:-1], f"Second residual connection must have same shape as input! Got {r[1].shape[:-1]}, expected {x.shape[:-1]}."
         u1 = self.resnet_1(jnp.concatenate((x, r[0]), axis=-1), ct)
@@ -143,7 +143,7 @@ class UpBlock(nnx.Module):
 
 class DiffusionUNet(nnx.Module):
     def __init__(self, rngs=nnx.Rngs(0)):
-        self.temp_embed = TemporalEmbedding(512)
+        self.temp_embed = TimeshiftEmbedding(512)
         self.dense_1 = nnx.Linear(in_features=512, out_features=512, rngs=rngs)
         self.dense_2 = nnx.Linear(in_features=512, out_features=512, rngs=rngs)
         self.cond_embed = ConditionEmbedding(num_classes=10, num_features=512, rngs=rngs)
@@ -155,7 +155,7 @@ class DiffusionUNet(nnx.Module):
         self.resnet_1 = ResNet(in_features=256, out_features=256, depth=512, rngs=rngs)
         self.attention = Attention(num_features=256, rngs=rngs)
         self.resnet_2 = ResNet(in_features=256, out_features=256, depth=512, rngs=rngs)
-        self.us_block_1 = UpBlock(in_features=256, out_features=256, residual_features=(256, 256), depth=512, rng=rngs)
+        self.us_block_1 = UpBlock(in_features=256, out_features=256, residual_features=(256, 256), depth=512, rngs=rngs)
         self.us_block_2 = UpBlock(in_features=256, out_features=128, residual_features=(128, 128), depth=512, final=True, rngs=rngs)
         self.conv_2 = nnx.Conv(in_features=128, out_features=128, kernel_size=(3, 3), padding="SAME", rngs=rngs)
         self.resnet_3 = ResNet(in_features=256, out_features=128, depth=512, rngs=rngs)
@@ -174,7 +174,7 @@ class DiffusionUNet(nnx.Module):
         t2 = nnx.gelu(self.dense_1(t1))
         t3 = nnx.gelu(self.dense_2(t2))
         # condition embedding
-        c1 = self_cond_embed(conditions)
+        c1 = self.cond_embed(conditions)
         c2 = nnx.gelu(self.dense_3(c1))
         c3 = nnx.gelu(self.dense_4(c2))
         ct = t3 + c3
