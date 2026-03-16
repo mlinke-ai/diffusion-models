@@ -54,12 +54,15 @@ class TrainAction(Action):
         for epoch in tqdm.tqdm(range(self.args.epochs), unit="epoch", disable=self.args.verbose != 1):
             self.metrics.reset()
             for lb, ub in tqdm.tqdm(self.data_iter(), unit="batch", total=self.train_images.shape[0] // self.args.batch_size, disable=self.args.verbose != 2):
-                n_key, t_key = self._get_keys(2)
+                n_key, t_key, m_key = self._get_keys(3)
                 noise = jax.random.normal(n_key, (self.args.batch_size, *IMAGE_SHAPE))
                 timeshifts = jax.random.uniform(t_key, self.args.batch_size, minval=0, maxval=self.args.max_timeshift).astype(jnp.int32)
-                noisy = self.noise_scheduler.add_noise(self.train_images[lb:ub].copy(), timeshifts, noise)
-                noisy = jnp.concatenate((noisy, jnp.zeros(noisy.shape, dtype=jnp.float32)), axis=-1)
+                mode = jax.random.choice(m_key, self.args.batch_size, shape=(self.args.batch_size // 2,))
                 conditions = jnp.array(self.train_conditions[lb:ub])
+                conditions = conditions.at[mode].set(-1)
+                noisy = self.noise_scheduler.add_noise(self.train_images[lb:ub].copy(), timeshifts, noise)
+                bases = self.nn_resize(self.mean_pool(self.train_images[lb:ub]), (self.args.batch_size, *IMAGE_SHAPE))
+                noisy = jnp.concatenate((noisy, bases.at[~mode].set(0)), axis=-1)
                 _train_step(self.model, self.optimizer, self.metrics, noisy, timeshifts, conditions, noise)
             if self.args.verbose == 2 or (epoch + 1) % self.args.nohup == 0:
                 print(f"{epoch + 1} / {self.args.epochs}", end="")
