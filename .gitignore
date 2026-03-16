@@ -2,3 +2,5 @@
 venv
 # Python import cache
 __pycache__
+# Model checkpoints
+models
