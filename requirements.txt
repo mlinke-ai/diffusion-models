@@ -1,5 +1,6 @@
 numpy
 ipykernel
+jupyterlab
 mnist-datasets
 matplotlib
 jax[cuda12]
