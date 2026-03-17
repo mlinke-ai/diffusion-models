@@ -53,6 +53,10 @@ class TrainAction(Action):
         self.logger.info(f"Started training at {start_time}.")
         for epoch in tqdm.tqdm(range(self.args.epochs), unit="epoch", disable=self.args.verbose != 1):
             self.metrics.reset()
+            s_key = self._get_keys(1)
+            shuffles = jax.random.permutation(s_key, self.train_images.shape[0])
+            self.train_images = self.train_images[shuffles]
+            self.train_conditions = self.train_conditions[shuffles]
             for lb, ub in tqdm.tqdm(self.data_iter(), unit="batch", total=self.train_images.shape[0] // self.args.batch_size, disable=self.args.verbose != 2):
                 n_key, t_key, m_key = self._get_keys(3)
                 noise = jax.random.normal(n_key, (self.args.batch_size, *IMAGE_SHAPE))
