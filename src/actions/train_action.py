@@ -50,7 +50,7 @@ class TrainAction(Action):
         self.model.train()
         # train model
         start_time = datetime.datetime.now()
-        self.logger.debug(f"Started training at {start_time}.")
+        self.logger.info(f"Started training at {start_time}.")
         for epoch in tqdm.tqdm(range(self.args.epochs), unit="epoch", disable=self.args.verbose != 1):
             self.metrics.reset()
             for lb, ub in tqdm.tqdm(self.data_iter(), unit="batch", total=self.train_images.shape[0] // self.args.batch_size, disable=self.args.verbose != 2):
@@ -72,7 +72,7 @@ class TrainAction(Action):
                 eta = start_time + ((delta / (epoch + 1)) * self.args.epochs)
                 print(f", elabsed time: {delta}, ETA: {eta}", flush=True)
         if self.args.verbose == 0:
-            print(f"Metrics after {args.epochs} epochs")
+            print(f"Metrics after {self.args.epochs} epochs")
             for metric, value in self.metrics.compute().items():
                 print(f" - {metric}: {value}")
         # save model weights
@@ -89,11 +89,6 @@ class TrainAction(Action):
         for i in range(0, self.train_images.shape[0], self.args.batch_size):
             j = min(i + self.args.batch_size, self.train_images.shape[0])
             yield i, j
-        
-    def loss_fn(self, noisy, timeshifts, conditions, noise):
-        preds = self.model(noisy, timeshifts, conditions)
-        loss = optax.squared_error(predictions=preds, targets=noise).mean()
-        return loss, preds
         
     async def get_disk_usage(self, path):
         async def helper(p):
