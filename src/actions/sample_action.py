@@ -54,9 +54,9 @@ class SampleAction(Action):
                 alpha_t = self.noise_scheduler.alphas[t, None, None, None]
                 alpha_bar_t = self.noise_scheduler.alphas_bar[t, None, None, None]
                 alpha_bar_n = self.noise_scheduler.alphas_bar[t - 1, None, None, None]
-                self.noisy = _next_sample(denoised, pred_noise, alpha_t, alpha_bar_t, alpha_bar_n, s_key)
+                noisy = _next_sample(denoised, pred_noise, alpha_t, alpha_bar_t, alpha_bar_n, s_key)
             else:
-                self.noisy = denoised
+                noisy = denoised
             #if self.args.subsample > 0 and (t % self.args.subsample) == 0:
             #   subsamples.append(noisy.copy())
         images = jnp.clip(noisy[:, :, :, 0], -1.0, 1.0)
