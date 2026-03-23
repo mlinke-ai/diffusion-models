@@ -45,13 +45,14 @@ class TrainAction(Action):
         self.optimizer = nnx.Optimizer(self.model, optimizer_chain, wrt=nnx.Param)
         self.metrics = nnx.MultiMetric(loss=nnx.metrics.Average("loss"))
         
-    def __call__(self):
+    def __call__(self, epochs=None):
         self.logger.info("Train model")
         self.model.train()
-        # train model
+        if epochs is None:
+            epochs = self.args.epochs
         start_time = datetime.datetime.now()
         self.logger.info(f"Started training at {start_time}.")
-        for epoch in tqdm.tqdm(range(self.args.epochs), unit="epoch", disable=self.args.verbose != 1):
+        for epoch in tqdm.tqdm(range(epochs), unit="epoch", disable=self.args.verbose != 1):
             self.metrics.reset()
             s_key = self._get_keys(1)
             shuffles = jax.random.permutation(s_key, self.train_images.shape[0])
@@ -69,17 +70,16 @@ class TrainAction(Action):
                 noisy = jnp.concatenate((noisy, bases.at[~mode].set(0)), axis=-1)
                 _train_step(self.model, self.optimizer, self.metrics, noisy, timeshifts, conditions, noise)
             if self.args.verbose == 2 or (epoch + 1) % self.args.nohup == 0:
-                print(f"{epoch + 1} / {self.args.epochs}", end="")
+                print(f"{epoch + 1} / {epochs}", end="")
                 for metric, value in self.metrics.compute().items():
                     print(f", {metric}: {value}", end="")
                 delta = datetime.datetime.now() - start_time
                 eta = start_time + ((delta / (epoch + 1)) * self.args.epochs)
                 print(f", elabsed time: {delta}, ETA: {eta}", flush=True)
         if self.args.verbose == 0:
-            print(f"Metrics after {self.args.epochs} epochs")
+            print(f"Metrics after {epochs} epochs")
             for metric, value in self.metrics.compute().items():
                 print(f" - {metric}: {value}")
-        # save model weights
         self.logger.info(f"Save model weights to '{self.args.model / 'state'}'.")
         _, state = nnx.split(self.model)
         latest_step = x if (x := self.ckp_manager.latest_step()) is not None else 0

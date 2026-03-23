@@ -34,17 +34,22 @@ class SampleAction(Action):
             self.logger.error(f"Model checkpoint at '{self.args.model}' does not exist.")
             raise NameError(f"Model checkpoint at '{self.args.model}' does not exist.")
 
-    def __call__(self, conditions=None, save_fig=True):
+    def __call__(self, conditions=None, noise=None, save_fig=True):
         self.logger.info("Sample from model")
         self.model.eval()
         if conditions is None:
             conditions = jnp.array(self.args.conditions)
-        n_key = self._get_keys(1)
-        if self.args.same_noise:
-            n = jax.random.normal(n_key, (1, *IMAGE_SHAPE))
-            noisy = jnp.tile(n, (conditions.shape[0], 1, 1, 1))
+        if noise is None:
+            n_key = self._get_keys(1)
+            if self.args.same_noise:
+                n = jax.random.normal(n_key, (1, *IMAGE_SHAPE))
+                noisy = jnp.tile(n, (conditions.shape[0], 1, 1, 1))
+            else:
+                noisy = jax.random.normal(n_key, (conditions.shape[0], *IMAGE_SHAPE))
         else:
-            noisy = jax.random.normal(n_key, (conditions.shape[0], *IMAGE_SHAPE))
+            assert noise.shape[1:] == IMAGE_SHAPE, "Shape of noise does not match image shape!"
+            assert noise.shape[0] == conditions.shape[0], "Number of noisy images does not match number of conditions!"
+            noisy = noise.copy()
         #subsamples = list()
         for t in tqdm.tqdm(range(self.args.max_timeshift, 0, -1), unit="step", disable=self.args.verbose != 2):
             timeshifts = jnp.full(conditions.shape[0], t, dtype=jnp.int32)
