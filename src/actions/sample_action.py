@@ -68,13 +68,13 @@ class SampleAction(Action):
         images = jnp.clip(noisy[:, :, :, 0], -1.0, 1.0)
         if save_fig:
             num_images = len(list(self.args.model.glob("samples_*.png")))
-            self.logger.info(f"Save samples to '{self.args.model}/samples_{num_images}.png'.")
+            self.logger.info(f"Save samples to '{self.args.model}/samples_{num_images}.png")
             y_size = math.ceil(math.sqrt(conditions.shape[0]))
             x_size = math.ceil(conditions.shape[0] / y_size)
             fig, axs = plt.subplots(x_size, y_size, squeeze=False, figsize=((y_size * 2) + 1, (x_size * 2) + 1))
             fig.tight_layout()
             for i, (c, ax) in enumerate(zip(conditions, axs.flat)):
-                ax.matshow(images[i].reshape(IMAGE_SHAPE[:-1]), cmap="gray")
+                ax.matshow(images[i],reshape(IMAGE_SHAPE[:-1]), cmap="gray")
             for ax in axs.flat:
                 ax.axis("off")
             fig.savefig(f"{self.args.model}/samples_{num_images}.png")
