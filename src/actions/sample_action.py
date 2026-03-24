@@ -37,24 +37,32 @@ class SampleAction(Action):
     def __call__(self, conditions=None, noise=None, save_fig=True):
         self.logger.info("Sample from model")
         self.model.eval()
+        base_shape = IMAGE_SHAPE
+        target_shape = (IMAGE_SHAPE[0] * self.args.scale, IMAGE_SHAPE[1] * self.args.scale, 1)
         if conditions is None:
             conditions = jnp.array(self.args.conditions)
         if noise is None:
             n_key = self._get_keys(1)
             if self.args.same_noise:
-                n = jax.random.normal(n_key, (1, *IMAGE_SHAPE))
-                noisy = jnp.tile(n, (conditions.shape[0], 1, 1, 1))
+                n = jax.random.normal(n_key, (1, *target_shape))
+                target_noisy = jnp.tile(n, (conditions.shape[0], 1, 1, 1))
             else:
-                noisy = jax.random.normal(n_key, (conditions.shape[0], *IMAGE_SHAPE))
+                target_noisy = jax.random.normal(n_key, (conditions.shape[0], *target_shape))
         else:
-            assert noise.shape[1:] == IMAGE_SHAPE, "Shape of noise does not match image shape!"
+            assert noise.shape[1:] == target_shape, "Shape of noise does not match image shape!"
             assert noise.shape[0] == conditions.shape[0], "Number of noisy images does not match number of conditions!"
-            noisy = noise.copy()
+            target_noisy = noise.copy()
         #subsamples = list()
         for t in tqdm.tqdm(range(self.args.max_timeshift, 0, -1), unit="step", disable=self.args.verbose != 2):
-            timeshifts = jnp.full(conditions.shape[0], t, dtype=jnp.int32)
-            pred_noise = _sample_step(self.model, jnp.concatenate((noisy, jnp.zeros_like(noisy)), axis=-1), timeshifts, conditions)
-            denoised = self.noise_scheduler.denoise_step(noisy, timeshifts, pred_noise)
+            target_timeshifts = jnp.full(conditions.shape[0], t, dtype=jnp.int32)
+            target_pred_noise = _sample_step(self.model, jnp.concatenate((target_noisy, jnp.zeros_like(target_noisy)), axis=-1), target_timeshifts, conditions)
+            base_noisy = self.mean_pool(target_noisy, (1, self.args.scale, self.args.scale, 1), (1, self.args.scale, self.args.scale, 1)) / jnp.sqrt(self.noise_scheduler.get_P(self.args.scale, 1))
+            base_timeshifts = jnp.full(conditions.shape[0], self.noise_scheduler.get_tau(self.args.scale, t), dtype=jnp.int32)
+            base_pred_noise = _sample_step(self.model, jnp.concatenate((base_noisy, jnp.zeros_like(base_noisy)), axis=-1), base_timeshifts, conditions) / self.args.scale
+            noise_diff = base_pred_noise - mean_pool(target_pred_noise, (1, self.args.scale, self.args.scale, 1), (1, self.args.scale, self.args.scale, 1))
+            w_t = self.args.theta * heaviside(t - (1.0 - self.args.eta) * self.args.max_timeshift)
+            pred_noise = target_pred_noise + w_t * self.nn_resize(noise_diff, (conditions.shape[0], *target_shape))
+            denoised = self.noise_scheduler.denoise_step(target_noisy, target_timeshifts, pred_noise)
             if t - 1 != 0:
                 s_key = self._get_keys(1)
                 alpha_t = self.noise_scheduler.alphas[t, None, None, None]
@@ -62,10 +70,10 @@ class SampleAction(Action):
                 alpha_bar_n = self.noise_scheduler.alphas_bar[t - 1, None, None, None]
                 noisy = _next_sample(denoised, pred_noise, alpha_t, alpha_bar_t, alpha_bar_n, s_key)
             else:
-                noisy = denoised
+                target_noisy = denoised
             #if self.args.subsample > 0 and (t % self.args.subsample) == 0:
             #   subsamples.append(noisy.copy())
-        images = jnp.clip(noisy[:, :, :, 0], -1.0, 1.0)
+        images = jnp.clip(target_noisy[:, :, :, 0], -1.0, 1.0)
         if save_fig:
             num_images = len(list(self.args.model.glob("samples_*.png")))
             self.logger.info(f"Save samples to '{self.args.model}/samples_{num_images}.png")
