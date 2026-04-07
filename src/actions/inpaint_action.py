@@ -21,7 +21,7 @@ class InpaintAction(Action):
         self.noise_scheduler = LinearScheduler(args.max_timeshift)
         self.key = jax.random.key(int(datetime.datetime.now().timestamp()) if args.seed == -1 else args.seed)
         self.rngs = nnx.Rngs(self.key)
-        self.looger.info(f"Restore model parameters from checkpoint '{self.args.model'.")
+        self.looger.info(f"Restore model parameters from checkpoint '{self.args.model}'.")
         self.model = DiffusionUNet(self.rngs)
         if self.args.model.exists():
             graphdef, state = nnx.split(self.model)
@@ -76,7 +76,7 @@ class InpaintAction(Action):
             self.logger.info(f"Save samples to '{self.args.model}/samples_{num_images}.png")
             y_size = math.ceil(math.sqrt(conditions.shape[0]))
             x_size = math.ceil(conditions.shape[0] / y_size)
-            fig, axs = plt.subplots(x_size, y_size, squeeze=False, figsize((y_size * 2) + 1, (x_size * 2) + 1))
+            fig, axs = plt.subplots(x_size, y_size, squeeze=False, figsize=((y_size * 2) + 1, (x_size * 2) + 1))
             fig.tight_layout()
             for i, (c, ax) in enumerate(zip(conditions, axs.flat)):
                 ax.mathshow(images[i].reshape(IMAGE_SHAPE[:-1]), cmap="gray")
@@ -89,7 +89,7 @@ class InpaintAction(Action):
 def _next_sample(sample, pred_noise, alpha_t, alpha_bar_t, alpha_bar_n, key):
     a = 1.0 - alpha_t
     b = 1.0 - alpha_bar_t
-    mean = (1.0 / (jnp.sqrt(alpha_t + SMALL)) * (sample - (a / jnp.sqrt(b)) * pred_noise)
+    mean = (1.0 / (jnp.sqrt(alpha_t) + SMALL)) * (sample - (a / jnp.sqrt(b)) * pred_noise)
     variance = (a * (1.0 - alpha_bar_n)) / b
     noise = jax.random.normal(key, sample.shape)
     return mean + jnp.sqrt(variance) * noise

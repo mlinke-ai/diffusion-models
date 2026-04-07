@@ -29,7 +29,7 @@ def main():
     upsample_parser.add_argument("--subsample", type=int, default=0, help="The interval at which to store subsamples.")
     upsample_parser.add_argument("--scale", type=int, default=2, help="The scale with which to upscale from the trained resolution.")
     upsample_parser.add_argument("--theta", type=float, default=1.3, help="")
-    upsample_parser.add_argument("--eta", type=float, defualt=0.5, help="")
+    upsample_parser.add_argument("--eta", type=float, default=0.5, help="")
     upscale_parser = subparsers.add_parser("upscale", help="Upscale an existing image.")
     inpaint_parser = subparsers.add_parser("inpaint", help="Mask out image section and replace using inpainting.")
     args = parser.parse_args()

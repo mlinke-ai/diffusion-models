@@ -42,10 +42,10 @@ class SampleAction(Action):
         if noise is None:
             n_key = self._get_keys(1)
             if self.args.same_noise:
-                n = jax.random.normal(n_key, (1, *target_shape))
+                n = jax.random.normal(n_key, (1, *IMAGE_SHAPE))
                 noisy = jnp.tile(n, (conditions.shape[0], 1, 1, 1))
             else:
-                noisy = jax.random.normal(n_key, (conditions.shape[0], *target_shape))
+                noisy = jax.random.normal(n_key, (conditions.shape[0], *IMAGE_SHAPE))
         else:
             assert noise.shape[0] == conditions.shape[0], "Number of noisy images does not match number of conditions!"
             noisy = noise.copy()
@@ -61,10 +61,10 @@ class SampleAction(Action):
                 alpha_bar_n = self.noise_scheduler.alphas_bar[t - 1, None, None, None]
                 noisy = _next_sample(denoised, pred_noise, alpha_t, alpha_bar_t, alpha_bar_n, s_key)
             else:
-                target_noisy = denoised
+                noisy = denoised
             #if self.args.subsample > 0 and (t % self.args.subsample) == 0:
             #   subsamples.append(noisy.copy())
-        images = jnp.clip(target_noisy[:, :, :, 0], -1.0, 1.0)
+        images = jnp.clip(noisy[:, :, :, 0], -1.0, 1.0)
         if save_fig:
             num_images = len(list(self.args.model.glob("samples_*.png")))
             self.logger.info(f"Save samples to '{self.args.model}/samples_{num_images}.png")
@@ -73,7 +73,7 @@ class SampleAction(Action):
             fig, axs = plt.subplots(x_size, y_size, squeeze=False, figsize=((y_size * 2) + 1, (x_size * 2) + 1))
             fig.tight_layout()
             for i, (c, ax) in enumerate(zip(conditions, axs.flat)):
-                ax.matshow(images[i],reshape(IMAGE_SHAPE[:-1]), cmap="gray")
+                ax.matshow(images[i].reshape(IMAGE_SHAPE[:-1]), cmap="gray")
             for ax in axs.flat:
                 ax.axis("off")
             fig.savefig(f"{self.args.model}/samples_{num_images}.png")

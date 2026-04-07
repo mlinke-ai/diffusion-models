@@ -95,7 +95,7 @@ class UpsampleAction(Action):
 def _next_sample(sample, pred_noise, alpha_t, alpha_bar_t, alpha_bar_n, key):
     a = 1.0 - alpha_t
     b = 1.0 - alpha_bar_t
-    mean = (1.0 / (jnp.sqrt(alpha_t + SMALL)) * (sample - (a / jnp.sqrt(b)) * pred_noise)
+    mean = (1.0 / (jnp.sqrt(alpha_t) + SMALL)) * (sample - (a / jnp.sqrt(b)) * pred_noise)
     variance = (a * (1.0 - alpha_bar_n)) / b
     noise = jax.random.normal(key, sample.shape)
     return mean + jnp.sqrt(variance) * noise
