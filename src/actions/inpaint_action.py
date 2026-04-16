@@ -21,7 +21,7 @@ class InpaintAction(Action):
         self.noise_scheduler = LinearScheduler(args.max_timeshift)
         self.key = jax.random.key(int(datetime.datetime.now().timestamp()) if args.seed == -1 else args.seed)
         self.rngs = nnx.Rngs(self.key)
-        self.looger.info(f"Restore model parameters from checkpoint '{self.args.model}'.")
+        self.logger.info(f"Restore model parameters from checkpoint '{self.args.model}'.")
         self.model = DiffusionUNet(self.rngs)
         if self.args.model.exists():
             graphdef, state = nnx.split(self.model)
