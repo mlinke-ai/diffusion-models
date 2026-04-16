@@ -1,5 +1,6 @@
 numpy
 ipykernel
+ipycanvas
 jupyterlab
 mnist-datasets
 matplotlib
