@@ -9,7 +9,7 @@ def mean_pool(x, kernel, strides, padding):
     y = jax.lax.reduce_window(x, init_value=0, computation=jax.lax.add, window_dimensions=kernel, window_strides=strides, padding=padding)
     return y / jnp.prod(jnp.array(kernel))
     
-def nn_resize(x, sizes, method="nearest"):
+def nn_resize(x, sizes, method="linear"):
     assert x.ndim == 4, "Input is not of shape BxHxWxC!"
     assert x.ndim == len(sizes), "Sizes does not have same shape as input!"
     return jax.image.resize(x, sizes, method=method)
@@ -38,7 +38,7 @@ class ResNet(nnx.Module):
         return x + h
         
 class Attention(nnx.Module):
-    def __init__(self, num_features, rngs, num_heads=8, head_dim=32):
+    def __init__(self, num_features, rngs, num_heads=16, head_dim=64):
         self.rms_norm = nnx.RMSNorm(num_features, rngs=rngs)
         self.q_map = nnx.LinearGeneral(num_features, (num_heads, head_dim), axis=-1, rngs=rngs)
         self.k_map = nnx.LinearGeneral(num_features, (num_heads, head_dim), axis=-1, rngs=rngs)
@@ -151,12 +151,14 @@ class DiffusionUNet(nnx.Module):
         self.dense_4 = nnx.Linear(in_features=512, out_features=512, rngs=rngs)
         self.conv_1 = nnx.Conv(in_features=2, out_features=128, kernel_size=(3, 3), padding="SAME", rngs=rngs)
         self.ds_block_1 = DownBlock(in_features=128, out_features=128, depth=512, rngs=rngs)
-        self.ds_block_2 = DownBlock(in_features=128, out_features=256, depth=512, final=True, rngs=rngs)
-        self.resnet_1 = ResNet(in_features=256, out_features=256, depth=512, rngs=rngs)
-        self.attention = Attention(num_features=256, rngs=rngs)
-        self.resnet_2 = ResNet(in_features=256, out_features=256, depth=512, rngs=rngs)
-        self.us_block_1 = UpBlock(in_features=256, out_features=256, residual_features=(256, 256), depth=512, rngs=rngs)
-        self.us_block_2 = UpBlock(in_features=256, out_features=128, residual_features=(128, 128), depth=512, final=True, rngs=rngs)
+        self.ds_block_2 = DownBlock(in_features=128, out_features=256, depth=512, rngs=rngs)
+        self.ds_block_3 = DownBlock(in_features=256, out_features=512, depth=512, final=True, rngs=rngs)
+        self.resnet_1 = ResNet(in_features=512, out_features=512, depth=512, rngs=rngs)
+        self.attention = Attention(num_features=512, rngs=rngs)
+        self.resnet_2 = ResNet(in_features=512, out_features=512, depth=512, rngs=rngs)
+        self.us_block_1 = UpBlock(in_features=512, out_features=512, residual_features=(512, 512), depth=512, rngs=rngs)
+        self.us_block_2 = UpBlock(in_features=512, out_features=256, residual_features=(256, 256), depth=512, rngs=rngs)
+        self.us_block_3 = UpBlock(in_features=256, out_features=128, residual_features=(128, 128), depth=512, final=True, rngs=rngs)
         self.conv_2 = nnx.Conv(in_features=128, out_features=128, kernel_size=(3, 3), padding="SAME", rngs=rngs)
         self.resnet_3 = ResNet(in_features=256, out_features=128, depth=512, rngs=rngs)
         self.normalize = nnx.GroupNorm(num_features=128, rngs=rngs)
@@ -182,15 +184,17 @@ class DiffusionUNet(nnx.Module):
         d1 = self.conv_1(images)
         d2, (r1, r2) = self.ds_block_1(d1, ct)
         d3, (r3, r4) = self.ds_block_2(d2, ct)
+        d4, (r5, r6) = self.ds_block_3(d3, ct)
         # middle
-        m1 = self.resnet_1(d3, ct)
+        m1 = self.resnet_1(d4, ct)
         m2 = self.attention(m1)
         m3 = self.resnet_2(m2, ct)
         # upsampling
-        u1 = self.us_block_1(m3, ct, (r4, r3))
-        u2 = self.us_block_2(u1, ct, (r2, r1))
+        u1 = self.us_block_1(m3, ct, (r6, r5))
+        u2 = self.us_block_2(u1, ct, (r4, r3))
+        u3 = self.us_block_3(u2, ct, (r2, r1))
         # end
-        e1 = self.conv_2(u2)
+        e1 = self.conv_2(u3)
         e2 = self.resnet_3(jnp.concatenate((e1, d1), axis=-1), ct)
         e3 = self.normalize(e2)
         e4 = nnx.swish(e3)
