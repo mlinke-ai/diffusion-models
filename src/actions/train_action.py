@@ -17,6 +17,7 @@ IMAGE_SHAPE = (28, 28, 1)
 class TrainAction(Action):
     def __init__(self, args, logger):
         self.args = args
+        self.args.model = self.args.model / ("upscaler" if self.args.upscaler else "sampler")
         self.logger = logger
         self.noise_scheduler = LinearScheduler(args.max_timeshift)
         self.key = jax.random.key(int(datetime.datetime.now().timestamp()) if args.seed == -1 else args.seed)
@@ -30,7 +31,7 @@ class TrainAction(Action):
             self.logger.info(f"Restore model parameters from checkpoint '{args.model}'.")
             graphdef, state = nnx.split(self.model)
             self.ckp_opts = ocp.CheckpointManagerOptions()
-            self.ckp_manager = ocp.CheckpointManager(self.args.model / "upscaler" if self.args.upscaler else "sampler", options=self.ckp_opts)
+            self.ckp_manager = ocp.CheckpointManager(self.args.model, options=self.ckp_opts)
             restored_state = self.ckp_manager.restore(self.ckp_manager.latest_step(), args=ocp.args.StandardRestore(state))
             self.model = nnx.merge(graphdef, restored_state)
         else:
@@ -40,7 +41,7 @@ class TrainAction(Action):
             except FileNotFoundError as e:
                 self.logger.debug(f"A model checkpoint at '{args.model}' was not found.")
             self.ckp_opts = ocp.CheckpointManagerOptions()
-            self.ckp_manager = ocp.CheckpointManager(args.model / ("upscaler" if self.args.upscaler else "sampler"), options=self.ckp_opts)
+            self.ckp_manager = ocp.CheckpointManager(args.model, options=self.ckp_opts)
         optimizer_chain = optax.chain(optax.clip_by_global_norm(10.0), optax.adamw(learning_rate=optax.exponential_decay(init_value=args.learning_rate, transition_steps=15 * (self.train_images.shape[0] // args.batch_size), decay_rate=args.adamw_decay_rate, staircase=False)))
         self.optimizer = nnx.Optimizer(self.model, optimizer_chain, wrt=nnx.Param)
         self.metrics = nnx.MultiMetric(loss=nnx.metrics.Average("loss"))
@@ -82,13 +83,13 @@ class TrainAction(Action):
             print(f"Metrics after {epochs} epochs")
             for metric, value in self.metrics.compute().items():
                 print(f" - {metric}: {value}")
-        self.logger.info(f"Save model weights to '{self.args.model / ('upscaler' if self.args.upscaler else 'sampler')}'.")
+        self.logger.info(f"Save model weights to '{self.args.model}'.")
         _, state = nnx.split(self.model)
         latest_step = x if (x := self.ckp_manager.latest_step()) is not None else 0
         self.ckp_manager.save(latest_step + self.args.epochs, args=ocp.args.StandardSave(state))
         self.ckp_manager.wait_until_finished()
         num_params = sum(x.size for x in jax.tree.leaves(state))
-        disk_usage = float(asyncio.run(self.get_disk_usage(self.args.model / ("upscaler" if self.args.upscaler else "sampler")))) / 1e6
+        disk_usage = float(asyncio.run(self.get_disk_usage(self.args.model))) / 1e6
         self.logger.info(f"Model has {num_params} parameters and uses {disk_usage:0.3f}MB on disk.")
         
     def data_iter(self):

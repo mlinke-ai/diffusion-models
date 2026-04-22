@@ -16,6 +16,7 @@ IMAGE_SHAPE = (28, 28, 1)
 class SampleAction(Action):
     def __init__(self, args, logger):
         self.args = args
+        self.args.model = self.args.model / "sampler"
         self.logger = logger
         self.noise_scheduler = LinearScheduler(args.max_timeshift)
         self.key = jax.random.key(int(datetime.datetime.now().timestamp()) if args.seed == -1 else args.seed)
@@ -25,7 +26,7 @@ class SampleAction(Action):
         if self.args.model.exists():
             graphdef, state = nnx.split(self.model)
             self.ckp_opts = ocp.CheckpointManagerOptions()
-            self.ckp_manager = ocp.CheckpointManager(self.args.model / "state", options=self.ckp_opts)
+            self.ckp_manager = ocp.CheckpointManager(self.args.model, options=self.ckp_opts)
             restored_state = self.ckp_manager.restore(self.ckp_manager.latest_step(), args=ocp.args.StandardRestore(state))
             self.model = nnx.merge(graphdef, restored_state)
             num_params = sum(x.size for x in jax.tree.leaves(restored_state))
@@ -71,8 +72,8 @@ class SampleAction(Action):
             #   subsamples.append(noisy.copy())
         images = jnp.clip(noisy[:, :, :, 0], -1.0, 1.0)
         if save_fig:
-            num_images = len(list(self.args.model.glob("samples_*.png")))
-            self.logger.info(f"Save samples to '{self.args.model}/samples_{num_images}.png")
+            num_images = len(list(self.args.model.parent.glob("samples_*.png")))
+            self.logger.info(f"Save samples to '{self.args.model.parent}/samples_{num_images}.png")
             y_size = math.ceil(math.sqrt(conditions.shape[0]))
             x_size = math.ceil(conditions.shape[0] / y_size)
             fig, axs = plt.subplots(x_size, y_size, squeeze=False, figsize=((y_size * 2) + 1, (x_size * 2) + 1))
@@ -81,7 +82,7 @@ class SampleAction(Action):
                 ax.matshow(images[i].reshape(IMAGE_SHAPE[:-1]), cmap="gray")
             for ax in axs.flat:
                 ax.axis("off")
-            fig.savefig(f"{self.args.model}/samples_{num_images}.png")
+            fig.savefig(f"{self.args.model.parent}/samples_{num_images}.png")
         return images
 
 @nnx.jit
