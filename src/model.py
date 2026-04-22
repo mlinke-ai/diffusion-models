@@ -71,7 +71,7 @@ class Upsample(nnx.Module):
     def __call__(self, x):
         assert x.ndim == 4, "Input is not of shape BxHxWxC!"
         B, H, W, C = x.shape
-        y = nn_resize(x, (B, H * 2, W * 2, C))
+        y = nn_resize(x, (B, H * 2, W * 2, C), method="nearest")
         return self.layer(y)
         
 class TimeshiftEmbedding(nnx.Module):
