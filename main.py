@@ -13,6 +13,7 @@ def main():
     subparsers = parser.add_subparsers(required=True, dest="action")
     train_parser = subparsers.add_parser("train", help="Train the model.")
     train_parser.add_argument("epochs", type=int, help="The number of epochs to train the model for.")
+    train_parser.add_argument("--upscaler", action="store_true", help="Train the model on the upscaling task.")
     train_parser.add_argument("--learning-rate", type=float, default=0.001, help="Learning rate of the AdamW optimizer.")
     train_parser.add_argument("--batch-size", type=int, default=32, help="Batch size.")
     train_parser.add_argument("--adamw-decay-rate", type=float, default=0.01, help="Decay rate of the AdamW optimizer.")

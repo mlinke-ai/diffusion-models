@@ -30,7 +30,7 @@ class TrainAction(Action):
             self.logger.info(f"Restore model parameters from checkpoint '{args.model}'.")
             graphdef, state = nnx.split(self.model)
             self.ckp_opts = ocp.CheckpointManagerOptions()
-            self.ckp_manager = ocp.CheckpointManager(self.args.model / "state", options=self.ckp_opts)
+            self.ckp_manager = ocp.CheckpointManager(self.args.model / "upscaler" if self.args.upscaler else "sampler", options=self.ckp_opts)
             restored_state = self.ckp_manager.restore(self.ckp_manager.latest_step(), args=ocp.args.StandardRestore(state))
             self.model = nnx.merge(graphdef, restored_state)
         else:
@@ -40,7 +40,7 @@ class TrainAction(Action):
             except FileNotFoundError as e:
                 self.logger.debug(f"A model checkpoint at '{args.model}' was not found.")
             self.ckp_opts = ocp.CheckpointManagerOptions()
-            self.ckp_manager = ocp.CheckpointManager(args.model / "state", options=self.ckp_opts)
+            self.ckp_manager = ocp.CheckpointManager(args.model / ("upscaler" if self.args.upscaler else "sampler"), options=self.ckp_opts)
         optimizer_chain = optax.chain(optax.clip_by_global_norm(10.0), optax.adamw(learning_rate=optax.exponential_decay(init_value=args.learning_rate, transition_steps=15 * (self.train_images.shape[0] // args.batch_size), decay_rate=args.adamw_decay_rate, staircase=False)))
         self.optimizer = nnx.Optimizer(self.model, optimizer_chain, wrt=nnx.Param)
         self.metrics = nnx.MultiMetric(loss=nnx.metrics.Average("loss"))
@@ -62,12 +62,14 @@ class TrainAction(Action):
                 n_key, t_key, m_key = self._get_keys(3)
                 noise = jax.random.normal(n_key, (self.args.batch_size, *IMAGE_SHAPE))
                 timeshifts = jax.random.uniform(t_key, self.args.batch_size, minval=0, maxval=self.args.max_timeshift).astype(jnp.int32)
-                mode = jax.random.choice(m_key, jnp.array([True, False]), shape=(self.args.batch_size,))
-                conditions = jnp.array(self.train_conditions[lb:ub]).astype(jnp.int32)
-                conditions = conditions.at[mode].set(-1)
                 noisy = self.noise_scheduler.add_noise(self.train_images[lb:ub].copy(), timeshifts, noise)
-                bases = self.nn_resize(self.mean_pool(self.train_images[lb:ub]), (self.args.batch_size, *IMAGE_SHAPE))
-                noisy = jnp.concatenate((noisy, bases.at[~mode].set(0)), axis=-1)
+                if self.args.upscaler:
+                    conditions = jnp.full(self.args.batch_size, -1, dtype=jnp.int32)
+                    bases = self.nn_resize(self.mean_pool(self.train_images[lb:ub]), (self.args.batch_size, *IMAGE_SHAPE))
+                    noisy = jnp.concatenate((noisy, bases), axis=-1)
+                else:
+                    conditions = jnp.array(self.train_conditions[lb:ub], dtype=jnp.int32)
+                    noisy = jnp.concatenate((noisy, jnp.zeros_like(noisy)), axis=-1)
                 _train_step(self.model, self.optimizer, self.metrics, noisy, timeshifts, conditions, noise)
             if self.args.verbose == 2 or (epoch + 1) % self.args.nohup == 0:
                 print(f"{epoch + 1} / {epochs}", end="")
@@ -80,13 +82,13 @@ class TrainAction(Action):
             print(f"Metrics after {epochs} epochs")
             for metric, value in self.metrics.compute().items():
                 print(f" - {metric}: {value}")
-        self.logger.info(f"Save model weights to '{self.args.model / 'state'}'.")
+        self.logger.info(f"Save model weights to '{self.args.model / ('upscaler' if self.args.upscaler else 'sampler')}'.")
         _, state = nnx.split(self.model)
         latest_step = x if (x := self.ckp_manager.latest_step()) is not None else 0
         self.ckp_manager.save(latest_step + self.args.epochs, args=ocp.args.StandardSave(state))
         self.ckp_manager.wait_until_finished()
         num_params = sum(x.size for x in jax.tree.leaves(state))
-        disk_usage = float(asyncio.run(self.get_disk_usage(self.args.model / "state"))) / 1e6
+        disk_usage = float(asyncio.run(self.get_disk_usage(self.args.model / ("upscaler" if self.args.upscaler else "sampler")))) / 1e6
         self.logger.info(f"Model has {num_params} parameters and uses {disk_usage:0.3f}MB on disk.")
         
     def data_iter(self):
