@@ -16,7 +16,7 @@ IMAGE_SHAPE = (28, 28, 1)
 class UpscaleAction(Action):
     def __init__(self, args, logger):
         self.args = args
-        self.args.model = self.args.model / "upscaler"
+        self.args.model = self.args.model / "state"
         self.logger = logger
         self.noise_scheduler = LinearScheduler(args.max_timeshift)
         self.key = jax.random.key(int(datetime.datetime.now().timestamp()) if args.seed == -1 else args.seed)

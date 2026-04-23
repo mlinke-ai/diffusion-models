@@ -17,7 +17,7 @@ IMAGE_SHAPE = (28, 28, 1)
 class TrainAction(Action):
     def __init__(self, args, logger):
         self.args = args
-        self.args.model = self.args.model / ("upscaler" if self.args.upscaler else "sampler")
+        self.args.model = self.args.model / "state"
         self.logger = logger
         self.noise_scheduler = LinearScheduler(args.max_timeshift)
         self.key = jax.random.key(int(datetime.datetime.now().timestamp()) if args.seed == -1 else args.seed)
@@ -64,13 +64,11 @@ class TrainAction(Action):
                 noise = jax.random.normal(n_key, (self.args.batch_size, *IMAGE_SHAPE))
                 timeshifts = jax.random.uniform(t_key, self.args.batch_size, minval=0, maxval=self.args.max_timeshift).astype(jnp.int32)
                 noisy = self.noise_scheduler.add_noise(self.train_images[lb:ub].copy(), timeshifts, noise)
-                if self.args.upscaler:
-                    conditions = jnp.full(self.args.batch_size, -1, dtype=jnp.int32)
-                    bases = self.nn_resize(self.mean_pool(self.train_images[lb:ub]), (self.args.batch_size, *IMAGE_SHAPE))
-                    noisy = jnp.concatenate((noisy, bases), axis=-1)
-                else:
-                    conditions = jnp.array(self.train_conditions[lb:ub], dtype=jnp.int32)
-                    noisy = jnp.concatenate((noisy, jnp.zeros_like(noisy)), axis=-1)
+                mode = jax.random.choice(m_key, jnp.array([True, False]), (self.args.batch_size,))
+                conditions = jnp.array(self.train_conditions[lb:ub], dtype=jnp.int32)
+                conditions = conditions.at[mode].set(10)
+                bases = self.nn_resize(self.mean_pool(self.train_images[lb:ub]), (self.args.batch_size, *IMAGE_SHAPE))
+                noisy = jnp.concatenate((noisy, jnp.where(jnp.expand_dims(mode, (1, 2, 3)), bases, jnp.zeros_like(noisy))), axis=-1)
                 _train_step(self.model, self.optimizer, self.metrics, noisy, timeshifts, conditions, noise)
             if self.args.verbose == 2 or (epoch + 1) % self.args.nohup == 0:
                 print(f"{epoch + 1} / {epochs}", end="")
