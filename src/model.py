@@ -146,7 +146,7 @@ class DiffusionUNet(nnx.Module):
         self.temp_embed = TimeshiftEmbedding(512)
         self.dense_1 = nnx.Linear(in_features=512, out_features=512, rngs=rngs)
         self.dense_2 = nnx.Linear(in_features=512, out_features=512, rngs=rngs)
-        self.cond_embed = ConditionEmbedding(num_classes=10, num_features=512, rngs=rngs)
+        self.cond_embed = ConditionEmbedding(num_classes=11, num_features=512, rngs=rngs)
         self.dense_3 = nnx.Linear(in_features=512, out_features=512, rngs=rngs)
         self.dense_4 = nnx.Linear(in_features=512, out_features=512, rngs=rngs)
         self.conv_1 = nnx.Conv(in_features=2, out_features=128, kernel_size=(3, 3), padding="SAME", rngs=rngs)
