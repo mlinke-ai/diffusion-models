@@ -50,7 +50,7 @@ class SampleAction(Action):
         else:
             assert noise.shape[0] == conditions.shape[0], "Number of noisy images does not match number of conditions!"
             noisy = noise.copy()
-        #subsamples = list()
+        subsamples = noisy[0].copy().reshape(-1, *IMAGE_SHAPE)
         for t in tqdm.tqdm(range(self.args.max_timeshift, 0, -1), unit="step", disable=self.args.verbose != 2):
             timeshifts = jnp.full(conditions.shape[0], t, dtype=jnp.int32)
             pred_noise = _sample_step(self.model, jnp.concatenate((noisy, jnp.zeros_like(noisy)), axis=-1), timeshifts, conditions)
@@ -68,8 +68,7 @@ class SampleAction(Action):
                 noisy = _next_sample(denoised, pred_noise, alpha_t, alpha_bar_t, alpha_bar_n, new_noise)
             else:
                 noisy = denoised
-            #if self.args.subsample > 0 and (t % self.args.subsample) == 0:
-            #   subsamples.append(noisy.copy())
+            subsamples = jnp.concatenate((subsamples, noisy[0].reshape(-1, *IMAGE_SHAPE)), axis=0)
         images = jnp.clip(noisy[:, :, :, 0], -1.0, 1.0)
         if save_fig:
             num_images = len(list(self.args.model.parent.glob("samples_*.png")))
@@ -83,7 +82,7 @@ class SampleAction(Action):
             for ax in axs.flat:
                 ax.axis("off")
             fig.savefig(f"{self.args.model.parent}/samples_{num_images}.png")
-        return images
+        return images, subsamples
 
 @nnx.jit
 def _next_sample(sample, pred_noise, alpha_t, alpha_bar_t, alpha_bar_n, noise):

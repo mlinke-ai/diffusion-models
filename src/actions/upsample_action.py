@@ -53,7 +53,7 @@ class UpsampleAction(Action):
             assert noise.shape[1:] == target_shape, "Shape of noise does not match image shape!"
             assert noise.shape[0] == conditions.shape[0], "Number of noisy images does not match number of conditions!"
             target_noisy = noise.copy()
-        #subsamples = list()
+        subsamples = target_noisy[0].copy().reshape(-1, *(target_noisy.shape[1:]))
         for t in tqdm.tqdm(range(self.args.max_timeshift, 0, -1), unit="step", disable=self.args.verbose != 2):
             target_timeshifts = jnp.full(conditions.shape[0], t, dtype=jnp.int32)
             target_pred_noise = _sample_step(self.model, jnp.concatenate((target_noisy, jnp.zeros_like(target_noisy)), axis=-1), target_timeshifts, conditions)
@@ -77,8 +77,7 @@ class UpsampleAction(Action):
                 noisy = _next_sample(denoised, pred_noise, alpha_t, alpha_bar_t, alpha_bar_n, new_noise)
             else:
                 target_noisy = denoised
-            #if self.args.subsample > 0 and (t % self.args.subsample) == 0:
-            #   subsamples.append(noisy.copy())
+            subsamples = jnp.concatenate((subsamples, target_noisy[0].reshape(-1, *(target_noisy.shape[1:]))), axis=0)
         images = jnp.clip(target_noisy[:, :, :, 0], -1.0, 1.0)
         if save_fig:
             num_images = len(list(self.args.model.glob("samples_*.png")))
@@ -92,7 +91,7 @@ class UpsampleAction(Action):
             for ax in axs.flat:
                 ax.axis("off")
             fig.savefig(f"{self.args.model}/samples_{num_images}.png")
-        return images
+        return images, subsamples
         
     def _heaviside(self, x):
         return 0.0 if x < 0.0 else 1.0
