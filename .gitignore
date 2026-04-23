@@ -7,4 +7,4 @@ models
 # Jupyter Notebook checkpoint
 .ipynb_checkpoints
 # Nohup output
-nohup.out
+*.out
