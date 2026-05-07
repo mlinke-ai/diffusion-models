@@ -33,10 +33,10 @@ class ResNet(nnx.Module):
 class Attention(nnx.Module):
     def __init__(self, num_features, rngs, num_heads=16, head_dim=32):
         self.rms_norm = nnx.RMSNorm(num_features, rngs=rngs)
-        self.q_map = nnx.LinearGeneral(num_features, (num_heads, head_dim), axis=-1, rngs=rngs)
-        self.k_map = nnx.LinearGeneral(num_features, (num_heads, head_dim), axis=-1, rngs=rngs)
-        self.v_map = nnx.LinearGeneral(num_features, (num_heads, head_dim), axis=-1, rngs=rngs)
-        self.out_map = nnx.LinearGeneral((num_heads, head_dim), num_features, axis=(-2, -1), rngs=rngs)
+        self.q_map = nnx.LinearGeneral(num_features, (num_heads, head_dim), axis=-1, use_bias=False, rngs=rngs)
+        self.k_map = nnx.LinearGeneral(num_features, (num_heads, head_dim), axis=-1, use_bias=False, rngs=rngs)
+        self.v_map = nnx.LinearGeneral(num_features, (num_heads, head_dim), axis=-1, use_bias=False, rngs=rngs)
+        self.out_map = nnx.LinearGeneral((num_heads, head_dim), num_features, axis=(-2, -1), use_bias=False, rngs=rngs)
         
     def __call__(self, x):
         assert x.ndim == 4, "Input is not of shape BxHxWxC!"
