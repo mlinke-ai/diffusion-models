@@ -56,7 +56,7 @@ class UpscaleAction(Action):
         subsamples = noisy[0].copy().reshape(-1, *IMAGE_SHAPE)
         for t in tqdm.tqdm(range(self.args.max_timeshift, 0, -1), unit="step", disable=self.args.verbose != 2):
             timeshifts = jnp.full(conditions.shape[0], t, dtype=jnp.int32)
-            pred_noise = _sample_step(self.model, jnp.concatenate((noisy, bases), axis=-1), timeshifts, conditions)
+            pred_noise = _sample_step(self.model, noisy, timeshifts, conditions, bases)
             denoised = self.noise_scheduler.denoise_step(noisy, timeshifts, pred_noise)
             if t - 1 != 0:
                 s_key = self._get_keys(1)
@@ -96,5 +96,5 @@ def _next_sample(sample, pred_noise, alpha_t, alpha_bar_t, alpha_bar_n, noise):
     return mean + jnp.sqrt(variance) * noise
 
 @nnx.jit(donate_argnames=("model",))
-def _sample_step(model, noisy, timeshifts, conditions):
-    return model(noisy, timeshifts, conditions)
+def _sample_step(model, noisy, timeshifts, conditions, bases):
+    return model(noisy, timeshifts, conditions, bases)

@@ -1,6 +1,7 @@
 from flax import nnx
 import jax
 import jax.numpy as jnp
+import math
 
 def nn_resize(x, sizes, method="linear"):
     assert x.ndim == 4, "Input is not of shape BxHxWxC!"
@@ -90,6 +91,26 @@ class ConditionEmbedding(nnx.Module):
         assert c.ndim == 1, "Conditions must be a vector!"
         return self.layer(nnx.one_hot(c, self.num_classes))
         
+class ImageEmbedding(nnx.Module):
+    def __init__(self, intermediate, num_features, rngs):
+        assert len(intermediate) == 3, "Intermediate dimensions must be of shape HxWxC!"
+        self.intermediate = intermediate
+        self.conv_1 = nnx.Conv(in_features=1, out_features=intermediate[-1], kernel_size=(3, 3), padding="SAME", rngs=rngs)
+        self.conv_2 = nnx.Conv(in_features=intermediate[-1], out_features=intermediate[-1], kernel_size=(3, 3), strides=2, padding="SAME", rngs=rngs)
+        self.linear = nnx.LinearGeneral(in_features=intermediate, out_features=num_features, axis=(1, 2, 3), rngs=rngs)
+
+    def __call__(self, x):
+        assert x.ndim == 4, "Input must be of shape BxHxWxC!"
+        assert x.shape[-1] == 1, "Input must have only one channel!"
+        y = self.conv_1(x)
+        y = self.conv_2(y)
+        _, H, W, _ = y.shape
+        h_kernel = math.ceil(H / self.intermediate[0])
+        w_kernel = math.ceil(W / self.intermediate[1])
+        y = nnx.avg_pool(y, (h_kernel, w_kernel), (h_kernel, w_kernel), padding="SAME")
+        y = self.linear(y)
+        return y
+
 class DownBlock(nnx.Module):
     def __init__(self, in_features, out_features, depth, rngs, final=False):
         def noop(x):
@@ -142,7 +163,10 @@ class DiffusionUNet(nnx.Module):
         self.cond_embed = ConditionEmbedding(num_classes=11, num_features=512, rngs=rngs)
         self.dense_3 = nnx.Linear(in_features=512, out_features=512, rngs=rngs)
         self.dense_4 = nnx.Linear(in_features=512, out_features=512, rngs=rngs)
-        self.conv_1 = nnx.Conv(in_features=2, out_features=128, kernel_size=(3, 3), padding="SAME", rngs=rngs)
+        self.imag_embed = ImageEmbedding(intermediate=(7, 7, 128), num_features=512, rngs=rngs)
+        self.dense_5 = nnx.Linear(in_features=512, out_features=512, rngs=rngs)
+        self.dense_6 = nnx.Linear(in_features=512, out_features=512, rngs=rngs)
+        self.conv_1 = nnx.Conv(in_features=1, out_features=128, kernel_size=(3, 3), padding="SAME", rngs=rngs)
         self.ds_block_1 = DownBlock(in_features=128, out_features=128, depth=512, rngs=rngs)
         self.ds_block_2 = DownBlock(in_features=128, out_features=256, depth=512, rngs=rngs)
         self.ds_block_3 = DownBlock(in_features=256, out_features=256, depth=512, final=True, rngs=rngs)
@@ -157,13 +181,15 @@ class DiffusionUNet(nnx.Module):
         self.normalize = nnx.GroupNorm(num_features=128, rngs=rngs)
         self.conv_3 = nnx.Conv(in_features=128, out_features=1, kernel_size=(3, 3), padding="SAME", rngs=rngs)
         
-    def __call__(self, images, timeshifts, conditions):
+    def __call__(self, images, timeshifts, conditions, bases):
         assert images.ndim == 4, "Input is not of shape BxHxWxC!"
-        assert images.shape[-1] == 2, "Images must have two channels!"
+        assert images.shape[-1] == 1, "Images must have one channel!"
         assert timeshifts.ndim == 1, "Time shifts must be a vector!"
         assert timeshifts.shape[0] == images.shape[0], "Number of time shifts must be same as batch size!"
         assert conditions.ndim == 1, "Conditions must be a vector!"
         assert conditions.shape[0] == images.shape[0], "Number of conditions must be same as batch size!"
+        assert bases.ndim == 4, "Bases is not of shape BxHxWxC!"
+        assert bases.shape[0] == images.shape[0], "Number of bases must be same as batch size!"
         # temporal shift embedding
         t1 = self.temp_embed(timeshifts)
         t2 = nnx.gelu(self.dense_1(t1))
@@ -172,23 +198,27 @@ class DiffusionUNet(nnx.Module):
         c1 = self.cond_embed(conditions)
         c2 = nnx.gelu(self.dense_3(c1))
         c3 = nnx.gelu(self.dense_4(c2))
-        ct = t3 + c3
+        # image embedding
+        i1 = self.imag_embed(bases)
+        i2 = nnx.gelu(self.dense_5(i1))
+        i3 = nnx.gelu(self.dense_6(i2))
+        cti = t3 + c3 + i3
         # downsampling
         d1 = self.conv_1(images)
-        d2, (r1, r2) = self.ds_block_1(d1, ct)
-        d3, (r3, r4) = self.ds_block_2(d2, ct)
-        d4, (r5, r6) = self.ds_block_3(d3, ct)
+        d2, (r1, r2) = self.ds_block_1(d1, cti)
+        d3, (r3, r4) = self.ds_block_2(d2, cti)
+        d4, (r5, r6) = self.ds_block_3(d3, cti)
         # middle
-        m1 = self.resnet_1(d4, ct)
+        m1 = self.resnet_1(d4, cti)
         m2 = self.attention(m1)
-        m3 = self.resnet_2(m2, ct)
+        m3 = self.resnet_2(m2, cti)
         # upsampling
-        u1 = self.us_block_1(m3, ct, (r6, r5))
-        u2 = self.us_block_2(u1, ct, (r4, r3))
-        u3 = self.us_block_3(u2, ct, (r2, r1))
+        u1 = self.us_block_1(m3, cti, (r6, r5))
+        u2 = self.us_block_2(u1, cti, (r4, r3))
+        u3 = self.us_block_3(u2, cti, (r2, r1))
         # end
         e1 = self.conv_2(u3)
-        e2 = self.resnet_3(jnp.concatenate((e1, d1), axis=-1), ct)
+        e2 = self.resnet_3(jnp.concatenate((e1, d1), axis=-1), cti)
         e3 = self.normalize(e2)
         e4 = nnx.swish(e3)
         e5 = self.conv_3(e4)

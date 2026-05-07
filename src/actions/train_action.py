@@ -67,9 +67,9 @@ class TrainAction(Action):
                 mode = jax.random.choice(m_key, jnp.array([True, False]), (self.args.batch_size,))
                 conditions = jnp.array(self.train_conditions[lb:ub], dtype=jnp.int32)
                 conditions = conditions.at[mode].set(10)
-                bases = self.nn_resize(nnx.avg_pool(self.train_images[lb:ub], (2, 2), (2, 2)), (self.args.batch_size, *IMAGE_SHAPE))
-                noisy = jnp.concatenate((noisy, jnp.where(jnp.expand_dims(mode, (1, 2, 3)), bases, jnp.zeros_like(noisy))), axis=-1)
-                _train_step(self.model, self.optimizer, self.metrics, noisy, timeshifts, conditions, noise)
+                b = nnx.avg_pool(self.train_images[lb:ub], (2, 2), (2, 2))
+                bases = jnp.where(jnp.expand_dims(mode, (1, 2, 3)), b, jnp.zeros_like(b))
+                _train_step(self.model, self.optimizer, self.metrics, noisy, timeshifts, conditions, bases, noise)
             if self.args.verbose == 2 or (epoch + 1) % self.args.nohup == 0:
                 print(f"{epoch + 1} / {epochs}", end="")
                 for metric, value in self.metrics.compute().items():
@@ -109,12 +109,12 @@ class TrainAction(Action):
         return sum(await asyncio.gather(*futures))
 
 @nnx.jit(donate_argnames=("model", "optimizer"))
-def _train_step(model, optimizer, metrics, noisy, timeshifts, conditions, noise):
-    def loss_fn(model, noisy, timeshifts, conditions, noise):
-        preds = model(noisy, timeshifts, conditions)
+def _train_step(model, optimizer, metrics, noisy, timeshifts, conditions, bases, noise):
+    def loss_fn(model, noisy, timeshifts, conditions, bases, noise):
+        preds = model(noisy, timeshifts, conditions, bases)
         loss = optax.squared_error(predictions=preds, targets=noise).mean()
         return loss, preds
     grad_fn = nnx.value_and_grad(loss_fn, has_aux=True)
-    (loss, preds), grads = grad_fn(model, noisy, timeshifts, conditions, noise)
+    (loss, preds), grads = grad_fn(model, noisy, timeshifts, conditions, bases, noise)
     metrics.update(loss=loss)
     optimizer.update(model, grads)
