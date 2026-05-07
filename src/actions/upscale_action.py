@@ -42,7 +42,7 @@ class UpscaleAction(Action):
             raise ValueError("Currently, bases must not be None.")
         else:
             bases = self.nn_resize(bases, (bases.shape[0], *IMAGE_SHAPE), method="nearest")
-        conditions = jnp.full(bases.shape[0], -1, dtype=jnp.int32)
+        conditions = jnp.full(bases.shape[0], 10, dtype=jnp.int32)
         if noise is None:
             n_key = self._get_keys(1)
             if self.args.same_noise:
