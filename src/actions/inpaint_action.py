@@ -1,5 +1,6 @@
 from .action import Action
-from ..schedulers import LinearScheduler
+from ..schedulers import *
+from ..utils import *
 from ..model import DiffusionUNet
 from flax import nnx
 import orbax.checkpoint as ocp
@@ -11,15 +12,22 @@ import jax.numpy as jnp
 import math
 import matplotlib.pyplot as plt
 
-SMALL = 1e-8
-IMAGE_SHAPE = (28, 28, 1)
-
 class InpaintAction(Action):
     def __init__(self, args, logger):
         self.args = args
         self.args.model = self.args.model / "state"
         self.logger = logger
-        self.noise_scheduler = LinearScheduler(args.max_timeshift)
+        match self.args.scheduler:
+            case "constant":
+                self.noise_scheduler = ConstantScheduler(self.args.max_timeshift, **self.args.scheduler_args)
+            case "linear":
+                self.noise_scheduler = LinearScheduler(self.args.max_timeshift, **self.args.scheduler_args)
+            case "cosine":
+                self.noise_scheduler = CosineScheduler(self.args.max_timeshift, **self.args.scheduler_args)
+            case "sigmoid":
+                self.noise_scheduler = SigmoidScheduler(self.args.max_timeshift, **self.args.scheduler_args)
+            case _:
+                raise ValueError(f"A scheduler with name {self.args.scheduler} is unknown!")
         self.key = jax.random.key(int(datetime.datetime.now().timestamp()) if args.seed == -1 else args.seed)
         self.rngs = nnx.Rngs(self.key)
         self.logger.info(f"Restore model parameters from checkpoint '{self.args.model}'.")

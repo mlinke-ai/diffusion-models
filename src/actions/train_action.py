@@ -1,5 +1,6 @@
 from .action import Action
-from ..schedulers import LinearScheduler
+from ..schedulers import *
+from ..utils import *
 from ..model import DiffusionUNet
 from flax import nnx
 import orbax.checkpoint as ocp
@@ -12,14 +13,22 @@ import mnist_datasets
 import shutil
 import asyncio
 
-IMAGE_SHAPE = (28, 28, 1)
-
 class TrainAction(Action):
     def __init__(self, args, logger):
         self.args = args
         self.args.model = self.args.model / "state"
         self.logger = logger
-        self.noise_scheduler = LinearScheduler(args.max_timeshift)
+        match self.args.scheduler:
+            case "constant":
+                self.noise_scheduler = ConstantScheduler(self.args.max_timeshift, **self.args.scheduler_args)
+            case "linear":
+                self.noise_scheduler = LinearScheduler(self.args.max_timeshift, **self.args.scheduler_args)
+            case "cosine":
+                self.noise_scheduler = CosineScheduler(self.args.max_timeshift, **self.args.scheduler_args)
+            case "sigmoid":
+                self.noise_scheduler = SigmoidScheduler(self.args.max_timeshift, **self.args.scheduler_args)
+            case _:
+                raise ValueError(f"A scheduler with name {self.args.scheduler} is unknown!")
         self.key = jax.random.key(int(datetime.datetime.now().timestamp()) if args.seed == -1 else args.seed)
         self.rngs = nnx.Rngs(self.key)
         loader = mnist_datasets.MNISTLoader(folder=args.data)
@@ -67,7 +76,7 @@ class TrainAction(Action):
                 mode = jax.random.choice(m_key, jnp.array([True, False]), (self.args.batch_size,))
                 conditions = jnp.array(self.train_conditions[lb:ub], dtype=jnp.int32)
                 conditions = conditions.at[mode].set(10)
-                b = nnx.avg_pool(self.train_images[lb:ub], (2, 2), (2, 2))
+                b = nn_resize(self.train_images[lb:ub], (self.args.batch_size, 14, 14, 1))
                 bases = jnp.where(jnp.expand_dims(mode, (1, 2, 3)), b, jnp.zeros_like(b))
                 _train_step(self.model, self.optimizer, self.metrics, noisy, timeshifts, conditions, bases, noise)
             if self.args.verbose == 2 or (epoch + 1) % self.args.nohup == 0:
