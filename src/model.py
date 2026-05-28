@@ -2,11 +2,7 @@ from flax import nnx
 import jax
 import jax.numpy as jnp
 import math
-
-def nn_resize(x, sizes, method="linear"):
-    assert x.ndim == 4, "Input is not of shape BxHxWxC!"
-    assert x.ndim == len(sizes), "Sizes does not have same shape as input!"
-    return jax.image.resize(x, sizes, method=method)
+from .utils import *
 
 class ResNet(nnx.Module):
     def __init__(self, in_features, out_features, depth, rngs):
@@ -65,7 +61,7 @@ class Upsample(nnx.Module):
     def __call__(self, x):
         assert x.ndim == 4, "Input is not of shape BxHxWxC!"
         B, H, W, C = x.shape
-        y = nn_resize(x, (B, H * 2, W * 2, C), method="nearest")
+        y = resize(x, (B, H * 2, W * 2, C), method="nearest")
         return self.layer(y)
         
 class TimeshiftEmbedding(nnx.Module):
@@ -107,7 +103,13 @@ class ImageEmbedding(nnx.Module):
         _, H, W, _ = y.shape
         h_kernel = math.ceil(H / self.intermediate[0])
         w_kernel = math.ceil(W / self.intermediate[1])
-        y = nnx.avg_pool(y, (h_kernel, w_kernel), (h_kernel, w_kernel), padding="SAME")
+        h_padding = self.intermediate[0] - (H % self.intermediate[0])
+        w_padding = self.intermediate[1] - (W % self.intermediate[1])
+        t_padding = h_padding // 2
+        b_padding = h_padding - t_padding
+        l_padding = w_padding // 2
+        r_padding = w_padding - l_padding
+        y = nnx.avg_pool(y, (h_kernel, w_kernel), (h_kernel, w_kernel), padding=[(t_padding, b_padding), (l_padding, r_padding)])
         y = self.linear(y)
         return y
 
@@ -117,16 +119,18 @@ class DownBlock(nnx.Module):
             return x
         self.resnet_1 = ResNet(in_features, in_features, depth, rngs)
         self.resnet_2 = ResNet(in_features, out_features, depth, rngs)
+        self.resnet_3 = ResNet(in_features, in_features, depth, rngs)
+        self.resnet_4 = ResNet(in_features, out_features, depth, rngs)
         self.attention = Attention(out_features, rngs)
         if final:
             self.final = noop
         else:
             self.final = Downsample(out_features, rngs)
         
-    def __call__(self, x, ct):
+    def __call__(self, x, ct, b):
         assert x.ndim == 4, "Input is not of shape BxHxWxC!"
-        r1 = self.resnet_1(x, ct)
-        r2 = self.attention(self.resnet_2(r1, ct))
+        r1 = self.resnet_1(x, ct) + self.resnet_3(x, b)
+        r2 = self.attention(self.resnet_2(r1, ct) + self.resnet_4(r1, b))
         d = self.final(r2)
         return d, (r1, r2)
         
@@ -137,21 +141,25 @@ class UpBlock(nnx.Module):
         assert len(residual_features) == 2, "Upsampling block requires two incoming residual connections!"
         self.resnet_1 = ResNet(in_features + residual_features[0], in_features, depth, rngs)
         self.resnet_2 = ResNet(in_features + residual_features[1], out_features, depth, rngs)
+        self.resnet_3 = ResNet(in_features + residual_features[0], in_features, depth, rngs)
+        self.resnet_4 = ResNet(in_features + residual_features[1], out_features, depth, rngs)
         self.attention = Attention(out_features, rngs)
         if final:
             self.final = noop
         else:
             self.final = Upsample(out_features, rngs)
         
-    def __call__(self, x, ct, r):
+    def __call__(self, x, ct, b, r):
         assert x.ndim == 4, "Input is not of shape BxHxWxC!"
         assert len(r) == 2, "Upsampling block requires two incoming residual connections!"
         assert x.ndim == r[0].ndim, "First residual connection must have same dimensionality as input!"
         assert x.ndim == r[1].ndim, "Second residual connection must have same dimensionality as input!"
         assert x.shape[:-1] == r[0].shape[:-1], f"First residual connection must have same shape as input! Got {r[0].shape[:-1]}, expected {x.shape[:-1]}."
         assert x.shape[:-1] == r[1].shape[:-1], f"Second residual connection must have same shape as input! Got {r[1].shape[:-1]}, expected {x.shape[:-1]}."
-        u1 = self.resnet_1(jnp.concatenate((x, r[0]), axis=-1), ct)
-        u2 = self.attention(self.resnet_2(jnp.concatenate((u1, r[1]), axis=-1), ct))
+        c = jnp.concatenate((x, r[0]), axis=-1)
+        u1 = self.resnet_1(c, ct) + self.resnet_3(c, b)
+        c = jnp.concatenate((u1, r[1]), axis=-1)
+        u2 = self.attention(self.resnet_2(c, ct) + self.resnet_4(c, b))
         u3 = self.final(u2)
         return u3
 
@@ -163,7 +171,7 @@ class DiffusionUNet(nnx.Module):
         self.cond_embed = ConditionEmbedding(num_classes=11, num_features=512, rngs=rngs)
         self.dense_3 = nnx.Linear(in_features=512, out_features=512, rngs=rngs)
         self.dense_4 = nnx.Linear(in_features=512, out_features=512, rngs=rngs)
-        self.imag_embed = ImageEmbedding(intermediate=(7, 7, 128), num_features=512, rngs=rngs)
+        self.imag_embed = ImageEmbedding(intermediate=(8, 8, 512), num_features=512, rngs=rngs)
         self.dense_5 = nnx.Linear(in_features=512, out_features=512, rngs=rngs)
         self.dense_6 = nnx.Linear(in_features=512, out_features=512, rngs=rngs)
         self.conv_1 = nnx.Conv(in_features=1, out_features=128, kernel_size=(3, 3), padding="SAME", rngs=rngs)
@@ -198,27 +206,29 @@ class DiffusionUNet(nnx.Module):
         c1 = self.cond_embed(conditions)
         c2 = nnx.gelu(self.dense_3(c1))
         c3 = nnx.gelu(self.dense_4(c2))
-        # image embedding
-        i1 = self.imag_embed(bases)
-        i2 = nnx.gelu(self.dense_5(i1))
-        i3 = nnx.gelu(self.dense_6(i2))
-        cti = t3 + c3 + i3
+        ct = t3 + c3
+        # bases embedding
+        b1 = self.imag_embed(bases)
+        b2 = nnx.gelu(self.dense_5(b1))
+        b3 = nnx.gelu(self.dense_6(b2))
+        # image variance normalization
+        i = images / images.std(axis=(1, 2, 3), keepdims=True)
         # downsampling
-        d1 = self.conv_1(images)
-        d2, (r1, r2) = self.ds_block_1(d1, cti)
-        d3, (r3, r4) = self.ds_block_2(d2, cti)
-        d4, (r5, r6) = self.ds_block_3(d3, cti)
+        d1 = self.conv_1(i)
+        d2, (r1, r2) = self.ds_block_1(d1, ct, b3)
+        d3, (r3, r4) = self.ds_block_2(d2, ct, b3)
+        d4, (r5, r6) = self.ds_block_3(d3, ct, b3)
         # middle
-        m1 = self.resnet_1(d4, cti)
+        m1 = self.resnet_1(d4, ct)
         m2 = self.attention(m1)
-        m3 = self.resnet_2(m2, cti)
+        m3 = self.resnet_2(m2, ct)
         # upsampling
-        u1 = self.us_block_1(m3, cti, (r6, r5))
-        u2 = self.us_block_2(u1, cti, (r4, r3))
-        u3 = self.us_block_3(u2, cti, (r2, r1))
+        u1 = self.us_block_1(m3, ct, b3, (r6, r5))
+        u2 = self.us_block_2(u1, ct, b3, (r4, r3))
+        u3 = self.us_block_3(u2, ct, b3, (r2, r1))
         # end
         e1 = self.conv_2(u3)
-        e2 = self.resnet_3(jnp.concatenate((e1, d1), axis=-1), cti)
+        e2 = self.resnet_3(jnp.concatenate((e1, d1), axis=-1), ct)
         e3 = self.normalize(e2)
         e4 = nnx.swish(e3)
         e5 = self.conv_3(e4)
