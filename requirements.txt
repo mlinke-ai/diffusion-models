@@ -4,7 +4,7 @@ ipycanvas
 jupyterlab
 mnist-datasets
 matplotlib
-jax[cuda12]
+jax[cuda13]
 jaxlib
 flax
 optax
