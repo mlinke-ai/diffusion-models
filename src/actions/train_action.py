@@ -76,7 +76,7 @@ class TrainAction(Action):
                 mode = jax.random.choice(m_key, jnp.array([True, False]), (self.args.batch_size,))
                 conditions = jnp.array(self.train_conditions[lb:ub], dtype=jnp.int32)
                 conditions = conditions.at[mode].set(10)
-                b = nn_resize(self.train_images[lb:ub], (self.args.batch_size, 14, 14, 1))
+                b = resize(self.train_images[lb:ub], (self.args.batch_size, 14, 14, 1))
                 bases = jnp.where(jnp.expand_dims(mode, (1, 2, 3)), b, jnp.zeros_like(b))
                 _train_step(self.model, self.optimizer, self.metrics, noisy, timeshifts, conditions, bases, noise)
             if self.args.verbose == 2 or (epoch + 1) % self.args.nohup == 0:
