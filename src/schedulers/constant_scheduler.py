@@ -10,7 +10,7 @@ class ConstantScheduler(Scheduler):
         self.min_clip = min_clip
         self.scale = scale
         self.ts = jnp.linspace(0.0, 1.0, self.t_max, dtype=jnp.float32)
-        self.g = self._gamma(self.ts)
+        self.g = jnp.full(t_max, value, dtype=jnp.float32)
         self.g_bar = jnp.cumprod(self.g)
 
     def _gamma(self, t):
