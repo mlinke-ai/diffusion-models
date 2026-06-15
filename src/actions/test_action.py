@@ -70,7 +70,7 @@ class TestAction(Action):
             mode = jax.random.choice(m_key, jnp.array([True, False]), (ub - lb,))
             conditions = jnp.array(self.test_conditions[lb:ub], dtype=jnp.int32)
             conditions = conditions.at[mode].set(10)
-            b = self.nn_resize(self.test_images[lb:ub].copy(), (ub - lb, 14, 14, 1))
+            b = resize(self.test_images[lb:ub].copy(), (ub - lb, 14, 14, 1))
             bases = jnp.where(jnp.expand_dims(mode, (1, 2, 3)), b, jnp.zeros_like(b))
             _test_step(self.model, self.metrics, noisy, timeshifts, conditions, bases, noise)
         print("Test metrics")
@@ -85,18 +85,21 @@ class TestAction(Action):
         for t in tqdm.tqdm(range(self.args.max_timeshift, 0, -1), unit="step", disable=self.args.verbose != 2):
             timeshifts = jnp.full(conditions.shape[0], t, dtype=jnp.int32)
             pred_noise = _sample_step(self.model, noisy, timeshifts, conditions, bases)
-            pred_noise = jnp.clip(pred_noise, -1.0, 1.0)
             denoised = self.noise_scheduler.denoise_step(noisy, timeshifts, pred_noise)
+            #if not jnp.any(jnp.isnan(denoised)):
+            #    print(f"{denoised.min()=} {denoised.mean()=} {denoised.std()=} {denoised.max()=}")
             if t - 1 != 0:
                 s_key = self._get_keys(1)
                 new_noise = jax.random.normal(s_key, noisy.shape)
                 gamma_t = self.noise_scheduler.gamma(timeshifts)
                 gamma_bar_t = self.noise_scheduler.gamma_bar(timeshifts)
                 gamma_bar_n = self.noise_scheduler.gamma_bar(timeshifts - 1)
-                noisy = _next_sample(denoised, pred_noise, gamma_t, gamma_bar_t, gamma_bar_n, new_noise)
+                noisy = _next_sample(nnx.tanh(denoised), pred_noise, gamma_t, gamma_bar_t, gamma_bar_n, new_noise)
             else:
                 noisy = denoised
-        print(f"min={noisy.min()} mean={noisy.mean()} std={noisy.std()} max={noisy.max()}")
+            #if not jnp.any(jnp.isnan(noisy)):
+            #    print(f"{noisy.min()=} {noisy.mean()=} {noisy.std()=} {noisy.max()=}")
+        print(f"{noisy.min()=} {noisy.mean()=} {noisy.std()=} {noisy.max()=}")
         images = jnp.clip(noisy[:, :, :, 0], -1.0, 1.0)
         if save_fig:
             num_images = len(list(self.args.model.parent.glob("samples_*.png")))
