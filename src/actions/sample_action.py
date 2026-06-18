@@ -70,10 +70,10 @@ class SampleAction(Action):
                     new_noise = jnp.tile(n, (conditions.shape[0], 1, 1, 1))
                 else:
                     new_noise = jax.random.normal(s_key, denoised.shape)
-                alpha_t = self.noise_scheduler.alphas[t, None, None, None]
-                alpha_bar_t = self.noise_scheduler.alphas_bar[t, None, None, None]
-                alpha_bar_n = self.noise_scheduler.alphas_bar[t - 1, None, None, None]
-                noisy = _next_sample(denoised, pred_noise, alpha_t, alpha_bar_t, alpha_bar_n, new_noise)
+                gamma_t = self.noise_scheduler.gamma(timeshifts)
+                gamma_bar_t = self.noise_scheduler.gamma_bar(timeshifts)
+                gamma_bar_n = self.noise_scheduler.gamma_bar(timeshifts - 1)
+                noisy = _next_sample(nnx.tanh(denoised), pred_noise, gamma_t, gamma_bar_t, gamma_bar_n, new_noise)
             else:
                 noisy = denoised
             subsamples = jnp.concatenate((subsamples, noisy[0].reshape(-1, *IMAGE_SHAPE)), axis=0)
@@ -93,11 +93,11 @@ class SampleAction(Action):
         return images, subsamples
 
 @nnx.jit
-def _next_sample(sample, pred_noise, alpha_t, alpha_bar_t, alpha_bar_n, noise):
-    a = 1.0 - alpha_t
-    b = 1.0 - alpha_bar_t
-    mean = (1.0 / (jnp.sqrt(alpha_t) + SMALL)) * (sample - (a / jnp.sqrt(b)) * pred_noise)
-    variance = (a * (1.0 - alpha_bar_n)) / b
+def _next_sample(sample, pred_noise, gamma_t, gamma_bar_t, gamma_bar_n, noise):
+    a = 1.0 - gamma_t
+    b = 1.0 - gamma_bar_t
+    mean = (1.0 / (jnp.sqrt(gamma_t) + SMALL)) * (sample - (a / jnp.sqrt(b)) * pred_noise)
+    variance = (a * (1.0 - gamma_bar_n)) / b
     return mean + jnp.sqrt(variance) * noise
 
 @nnx.jit(donate_argnames=("model",))
