@@ -3,7 +3,7 @@ from ..utils import SMALL
 import jax.numpy as jnp
 
 class CosineScheduler(Scheduler):
-    def __init__(self, t_max, ns=0.00002, ds=0.00025, min_clip=SMALL, scale=1.0):
+    def __init__(self, t_max, ns=0.00002, ds=3.0, min_clip=SMALL, scale=1.0):
         self.t_max = t_max
         self.ns = ns
         self.ds = ds

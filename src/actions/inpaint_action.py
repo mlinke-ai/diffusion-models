@@ -87,7 +87,8 @@ class InpaintAction(Action):
             else:
                 base_noise = jax.random.normal(b_key, bases.shape)
             noisy_bases = self.noise_scheduler.add_noise(bases.copy(), timeshifts - 1, base_noise)
-            noisy_bases = (noisy_bases - noisy_bases.mean()) / noisy_bases.std()
+            noisy_bases = (noisy_bases - noisy_bases.min()) / (noisy_bases.max() - noisy_bases.min())
+            noisy_bases = noisy_bases * (noisy.max() - noisy.min()) + noisy.min()
             noisy = masks * noisy_bases + (1.0 - masks) * noisy
             subsamples = jnp.concatenate((subsamples, noisy[0].reshape(-1, *IMAGE_SHAPE)), axis=0)
         images = jnp.clip(noisy[:, :, :, 0], -1.0, 1.0)
