@@ -8,3 +8,5 @@ models
 .ipynb_checkpoints
 # Nohup output
 *.out
+# Dataset directory
+datasets
